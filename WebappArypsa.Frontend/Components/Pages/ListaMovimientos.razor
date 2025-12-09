@@ -1,0 +1,125 @@
+﻿@page "/movimientos"
+@using Backend.Services
+@inject IMovimientosService MovimientosService
+@rendermode InteractiveServer
+
+@* Alias para evitar conflictos *@
+@using ModeloMovimiento = WebappArypsa.Shared.Movimientos
+
+<h3>Historial de Movimientos</h3>
+
+<div class="card mb-3 shadow-sm">
+    <div class="card-body">
+        <div class="row g-2">
+            <div class="col-md-3">
+                <input type="text" class="form-control" placeholder="Buscar por Lote o Usuario..."
+                       @bind="textoBusqueda" @bind:event="oninput" />
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="filtroTipo">
+                    <option value="Todos">Todos los tipos</option>
+                    <option value="Ingreso a almacén">Ingreso a almacén</option>
+                    <option value="Embarque">Embarque</option>
+                    <option value="Reingreso a almacén">Reingreso a almacén</option>
+                    <option value="Cancelación">Cancelación</option>
+                    <option value="Revalidación de calidad">Revalidación de calidad</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <input type="date" class="form-control" @bind="filtroFecha" />
+            </div>
+            <div class="col-md-3 pt-1">
+                <button class="btn btn-link btn-sm" @onclick="() => filtroFecha = null">Limpiar fecha</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (listaMovimientos == null)
+{
+    <p><em>Cargando historial...</em></p>
+}
+else if (!MovimientosFiltrados.Any())
+{
+    <div class="alert alert-info">No se encontraron movimientos.</div>
+}
+else
+{
+    <table class="table table-sm table-hover table-striped">
+        <thead class="table-dark">
+            <tr>
+                <th>Fecha/Hora</th>
+                <th>Lote</th>
+                <th>Tipo Movimiento</th>
+                <th>Usuario</th>
+                <th>Notas</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var m in MovimientosFiltrados)
+            {
+                <tr>
+                    <td>@m.FechaHora.ToString("dd/MM/yyyy HH:mm")</td>
+                    <td>@(m.Lote?.Numero ?? "Lote eliminado")</td>
+                    <td>
+                        <span class="badge @ObtenerColorTipo(m.Tipo)">@m.Tipo</span>
+                    </td>
+                    <td>
+                        <div class="fw-bold">@(m.Usuario?.Nombre ?? "Desconocido")</div>
+                        <small class="text-muted">@(m.Usuario?.Rol ?? "")</small>
+                    </td>
+                    <td>@m.Notas</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<ModeloMovimiento>? listaMovimientos;
+
+    // Filtros
+    private string textoBusqueda = "";
+    private string filtroTipo = "Todos";
+    private DateTime? filtroFecha = null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        listaMovimientos = await MovimientosService.ObtenerTodosAsync();
+    }
+
+    private List<ModeloMovimiento> MovimientosFiltrados
+    {
+        get
+        {
+            if (listaMovimientos == null) return new List<ModeloMovimiento>();
+
+            var query = listaMovimientos.AsEnumerable();
+
+            if (!string.IsNullOrWhiteSpace(textoBusqueda))
+            {
+                query = query.Where(m =>
+                    (m.Lote != null && m.Lote.Numero.Contains(textoBusqueda, StringComparison.OrdinalIgnoreCase)) ||
+                    (m.Usuario != null && m.Usuario.Nombre.Contains(textoBusqueda, StringComparison.OrdinalIgnoreCase))
+                );
+            }
+
+            if (filtroTipo != "Todos")
+                query = query.Where(m => m.Tipo == filtroTipo);
+
+            if (filtroFecha.HasValue)
+                query = query.Where(m => m.FechaHora.Date == filtroFecha.Value.Date);
+
+            return query.ToList();
+        }
+    }
+
+    private string ObtenerColorTipo(string tipo) => tipo switch
+    {
+        "Ingreso a almacén" => "bg-primary",
+        "Embarque" => "bg-success",
+        "Cancelación" => "bg-danger",
+        "Revalidación de calidad" => "bg-warning text-dark",
+        _ => "bg-secondary"
+    };
+}

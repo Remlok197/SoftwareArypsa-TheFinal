@@ -1,0 +1,266 @@
+﻿@page "/partes"
+@using Microsoft.AspNetCore.Components.Forms
+@inject IPartesService PartesService
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+<h3>Gestión de Partes</h3>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-2">
+            <div class="col-md-5">
+                <input type="text" class="form-control" placeholder="Buscar por número o descripción..."
+                       @bind="textoBusqueda" @bind:event="oninput" />
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="filtroEstatus">
+                    <option value="Todos">Todos los estatus</option>
+                    <option value="Activo">Activos</option>
+                    <option value="Inactivo">Inactivos (No vigentes)</option>
+                </select>
+            </div>
+            <div class="col-md-4 text-end">
+                <button class="btn btn-success" @onclick="AbrirModalCrear">
+                    ➕ Nueva Parte
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (listaPartes == null)
+{
+    <p><em>Cargando partes...</em></p>
+}
+else if (!PartesFiltradas.Any())
+{
+    <div class="alert alert-info">No existen coincidencias con los filtros aplicados.</div>
+}
+else
+{
+    <table class="table table-striped table-hover shadow-sm">
+        <thead class="table-dark">
+            <tr>
+                <th>Número de Parte</th>
+                <th>Descripción</th>
+                <th>Vigencia</th>
+                <th>Acciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in PartesFiltradas)
+            {
+                <tr class="@(item.EstatusBorrado ? "table-danger" : "")">
+                    <td>@item.Numero</td>
+                    <td>@item.Descripcion</td>
+                    <td>
+                        @if (item.Vigente)
+                        {
+                            <span class="badge bg-success">Activo</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary">Inactivo</span>
+                        }
+                    </td>
+                    <td>
+                        @if (!item.EstatusBorrado)
+                        {
+                            <button class="btn btn-warning btn-sm me-2" @onclick="() => AbrirModalEditar(item)">
+                                Modificar
+                            </button>
+                            <button class="btn btn-danger btn-sm" @onclick="() => Eliminar(item)">
+                                Baja
+                            </button>
+                        }
+                        else
+                        {
+                            <span class="badge bg-danger">ELIMINADO</span>
+                            <button class="btn btn-sm btn-info ms-2" @onclick="() => Eliminar(item)">
+                                Restaurar
+                            </button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (mostrarModal)
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(parteEnEdicion.Id == 0 ? "Alta de Parte" : "Modificar Parte")</h5>
+                    <button type="button" class="btn-close" @onclick="CerrarModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(mensajeError))
+                    {
+                        <div class="alert alert-danger">@mensajeError</div>
+                    }
+
+                    <EditForm Model="@parteEnEdicion" OnValidSubmit="GuardarParte">
+                        <DataAnnotationsValidator />
+
+                        <div class="mb-3">
+                            <label>Número de Parte *</label>
+                            <InputText class="form-control" @bind-Value="parteEnEdicion.Numero"
+                                       disabled="@(parteEnEdicion.Id != 0)" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label>Descripción</label>
+                            <InputTextArea class="form-control" @bind-Value="parteEnEdicion.Descripcion" />
+                        </div>
+
+                        <div class="mb-3 form-check form-switch">
+                            <InputCheckbox class="form-check-input" @bind-Value="parteEnEdicion.Vigente" id="checkVigencia" />
+                            <label class="form-check-label" for="checkVigencia">
+                                Estatus de Vigencia (@(parteEnEdicion.Vigente ? "Activo" : "Inactivo"))
+                            </label>
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" @onclick="CerrarModal">Cancelar</button>
+                            <button type="submit" class="btn btn-primary">Guardar</button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Partes>? listaPartes;
+    private Partes parteEnEdicion = new Partes();
+
+    // Variables de UI
+    private bool mostrarModal = false;
+    private string mensajeError = "";
+
+    // Filtros (RF-03)
+    private string textoBusqueda = "";
+    private string filtroEstatus = "Todos"; // "Todos", "Activo", "Inactivo"
+
+    // Propiedad calculada para filtros (RF-03)
+    private List<Partes> PartesFiltradas
+    {
+        get
+        {
+            if (listaPartes == null) return new List<Partes>();
+
+            var query = listaPartes.AsEnumerable();
+
+            // 1. Filtro Texto (Número o Descripción)
+            if (!string.IsNullOrWhiteSpace(textoBusqueda))
+            {
+                query = query.Where(p =>
+                    p.Numero.Contains(textoBusqueda, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrEmpty(p.Descripcion) && p.Descripcion.Contains(textoBusqueda, StringComparison.OrdinalIgnoreCase))
+                );
+            }
+
+            // 2. Filtro Estatus
+            if (filtroEstatus == "Activo")
+                query = query.Where(p => p.Vigente);
+            else if (filtroEstatus == "Inactivo")
+                query = query.Where(p => !p.Vigente);
+
+            // Siempre ocultamos los borrados lógicos de la vista normal,
+            // a menos que quieras verlos para restaurar (opcional)
+            // Aquí muestro todo y uso color rojo para los borrados.
+
+            return query.ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarPartes();
+    }
+
+    private async Task CargarPartes()
+    {
+        listaPartes = await PartesService.ObtenerTodosAsync();
+    }
+
+    // --- MANEJO DEL MODAL ---
+    private void AbrirModalCrear()
+    {
+        parteEnEdicion = new Partes { Vigente = true }; // RF-01: Default activo
+        mensajeError = "";
+        mostrarModal = true;
+    }
+
+    private void AbrirModalEditar(Partes parte)
+    {
+        // Clonamos para no editar la tabla en vivo
+        parteEnEdicion = new Partes
+        {
+            Id = parte.Id,
+            Numero = parte.Numero,
+            Descripcion = parte.Descripcion,
+            Vigente = parte.Vigente,
+            EstatusBorrado = parte.EstatusBorrado
+        };
+        mensajeError = "";
+        mostrarModal = true;
+    }
+
+    private void CerrarModal() => mostrarModal = false;
+
+    // --- ACCIONES (RF-01, RF-04, RF-05) ---
+
+    private async Task GuardarParte()
+    {
+        // Validación RF-01: Número de parte único
+        // Verificamos en BD si ya existe ese número (excluyendo el ID actual si es edición)
+        bool existe = await PartesService.ExisteNumeroParteAsync(parteEnEdicion.Numero, parteEnEdicion.Id);
+
+        if (existe)
+        {
+            mensajeError = "Error: El número de parte ya existe en el sistema.";
+            return;
+        }
+
+        try
+        {
+            await PartesService.GuardarParteAsync(parteEnEdicion);
+            await JS.InvokeVoidAsync("alert", "Operación exitosa."); // Mensaje confirmación
+            mostrarModal = false;
+            await CargarPartes();
+        }
+        catch (Exception ex)
+        {
+            mensajeError = "Error al guardar: " + ex.Message;
+        }
+    }
+
+    private async Task Eliminar(Partes parte)
+    {
+        // Si vamos a borrar (no restaurar), validamos RF-05
+        if (!parte.EstatusBorrado)
+        {
+            // 1. Confirmación irreversible
+            bool confirmado = await JS.InvokeAsync<bool>("confirm", "¿Está seguro de dar de baja esta parte? Esta acción es irreversible.");
+            if (!confirmado) return;
+
+            // 2. Validación: No debe tener lotes asignados
+            bool tieneLotes = await PartesService.TieneLotesAsociadosAsync(parte.Id);
+            if (tieneLotes)
+            {
+                await JS.InvokeVoidAsync("alert", "Error: No se puede borrar la parte porque tiene Lotes asignados.");
+                return;
+            }
+        }
+
+        // Ejecutar Baja (o Restauración)
+        await PartesService.EliminarParteAsync(parte.Id);
+        await CargarPartes();
+    }
+}

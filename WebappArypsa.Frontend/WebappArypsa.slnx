@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="../WebappArypsa.Backend/WebappArypsa.Backend.csproj" Id="c523d9df-9ee7-4512-8951-8c9537f71529" />
+  <Project Path="../WebappArypsa.Shared/WebappArypsa.Shared.csproj" Id="b1816b6c-89e8-414c-85e2-eeaaf978d75b" />
+  <Project Path="WebappArypsa.Frontend.csproj" />
+</Solution>

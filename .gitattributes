@@ -1,0 +1,33 @@
+# 1. Configuración automática para finales de línea
+# Esto hace que Git normalice todo a LF en el repo, pero use CRLF en tu Windows.
+# Soluciona la advertencia que te salía.
+* text=auto
+
+# 2. Archivos de C# y .NET
+*.cs     text diff=csharp
+*.sln    text merge=union
+*.csproj text merge=union
+*.razor  text
+
+# 3. Archivos Web (Frontend)
+*.js     text
+*.css    text
+*.scss   text
+*.html   text
+*.json   text
+*.xml    text
+
+# 4. Imágenes y Binarios (Para que Git no intente cambiarles los saltos de línea)
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.ico    binary
+*.pdf    binary
+
+# 5. Archivos comprimidos y ejecutables
+*.zip    binary
+*.gz     binary
+*.dll    binary
+*.exe    binary
+*.pdb    binary

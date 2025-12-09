@@ -1,0 +1,366 @@
+﻿@page "/lotes"
+@using Backend.Services
+@using Microsoft.AspNetCore.Components.Forms
+@inject ILotesService LotesService
+@inject IPartesService PartesService
+@inject IMovimientosService MovimientosService
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+@using ModeloLote = WebappArypsa.Shared.Lotes
+@using ModeloParte = WebappArypsa.Shared.Partes
+
+<h3>Gestión Operativa de Lotes</h3>
+
+<div class="card mb-3 shadow-sm">
+    <div class="card-body">
+        <div class="row g-2">
+            <div class="col-md-4">
+                <input type="text" class="form-control" placeholder="Buscar lote..." @bind="textoBusqueda" @bind:event="oninput" />
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="filtroSituacion">
+                    <option value="Todos">Todas las situaciones</option>
+                    <option value="Registrado">Registrado</option>
+                    <option value="Almacén">Almacén</option>
+                    <option value="Embarque">Embarque</option>
+                    <option value="Cancelado">Cancelado</option>
+                </select>
+            </div>
+            <div class="col-md-2 text-end">
+                <button class="btn btn-success w-100" @onclick="AbrirModalCrear">➕ Nuevo Lote</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (listaLotes == null)
+{
+    <p><em>Cargando...</em></p>
+}
+else
+{
+    <table class="table table-hover shadow-sm align-middle" style="font-size: 0.9rem;">
+        <thead class="table-dark">
+            <tr>
+                <th>Lote</th>
+                <th>Situación</th>
+                <th>Calidad</th>
+                <th>Vigencia (Días)</th>
+                <th>Acciones de Proceso</th>
+                <th>Admin</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in LotesFiltrados)
+            {
+                var diasDesdeAprobacion = (DateTime.Now - item.UltimaAprobacion).Days;
+                var esVencido = diasDesdeAprobacion > 15 && item.Situacion == "Almacén";
+
+                <tr class="@(item.EstatusBorrado ? "table-danger" : "")">
+                    <td>
+                        <strong>@item.Numero</strong><br />
+                        <small>@(item.Parte?.Numero ?? "Sin parte")</small>
+                    </td>
+                    <td><span class="badge @ObtenerColorSituacion(item.Situacion)">@item.Situacion</span></td>
+                    <td>
+                        @if (esVencido)
+                        {
+                            <span class="badge bg-danger">VENCIDO</span>
+                        }
+                        else
+                        {
+
+                            <span class="badge bg-success">@item.Calidad</span>
+                        }
+                    </td>
+                    <td>
+                        @if (item.Situacion == "Almacén")
+                        {
+                            <span>@diasDesdeAprobacion días</span>
+                        }
+                        else
+                        {
+
+                            <span>-</span>
+                        }
+                    </td>
+
+                    <td>
+                        @if (!item.EstatusBorrado)
+                        {
+                            @if (item.Situacion == "Registrado")
+                            {
+                                <button class="btn btn-primary btn-sm me-1" @onclick="() => PrepararMovimiento(item, typeIngreso)"> Ingresar</button>
+                                <button class="btn btn-success btn-sm" @onclick="() => PrepararMovimiento(item, typeEmbarque)"> Embarcar</button>
+                            }
+                            else if (item.Situacion == "Almacén")
+                            {
+                                <button class="btn btn-success btn-sm me-1" @onclick="() => PrepararMovimiento(item, typeEmbarque)"> Embarcar</button>
+                                <button class="btn btn-secondary btn-sm me-1" @onclick="() => PrepararMovimiento(item, typeCancelar)"> Cancelar</button>
+
+                                @if (esVencido || item.Calidad == "Vencido")
+                                {
+                                    <button class="btn btn-warning btn-sm" @onclick="() => PrepararMovimiento(item, typeRevalidar)"> Revalidar</button>
+                                }
+                            }
+                            else if (item.Situacion == "Embarque")
+                            {
+                                <button class="btn btn-primary btn-sm me-1" @onclick="() => PrepararMovimiento(item, typeReingreso)">↩️ Reingreso</button>
+                                <button class="btn btn-secondary btn-sm" @onclick="() => PrepararMovimiento(item, typeCancelar)"> Cancelar</button>
+                            }
+                        }
+                    </td>
+
+                    <td>
+                        @if (item.Situacion == "Registrado" && !item.EstatusBorrado)
+                        {
+                            <button class="btn btn-light btn-sm" @onclick="() => AbrirModalEditar(item)"></button>
+                            <button class="btn btn-light btn-sm text-danger" @onclick="() => Eliminar(item)"></button>
+                        }
+                        else if (item.EstatusBorrado)
+                        {
+                            <button class="btn btn-info btn-sm" @onclick="() => Eliminar(item)"></button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (mostrarModalMovimiento)
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirmar: @tipoMovimientoActual</h5>
+                    <button class="btn-close" @onclick="() => mostrarModalMovimiento = false"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Lote: <strong>@loteSeleccionado?.Numero</strong></p>
+                    <div class="mb-3">
+                        <label>Notas (Opcional):</label>
+                        <textarea class="form-control" @bind="notasMovimiento"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="() => mostrarModalMovimiento = false">Cancelar</button>
+                    <button class="btn btn-primary" @onclick="EjecutarMovimiento">Confirmar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (mostrarModalCrear)
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5>@(loteEnEdicion.Id == 0 ? "Nuevo Lote" : "Editar Lote")</h5>
+                    <button class="btn-close" @onclick="() => mostrarModalCrear = false"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(mensajeError))
+                    {
+                        <div class="alert alert-danger">@mensajeError</div>
+                    }
+
+                    <EditForm Model="@loteEnEdicion" OnValidSubmit="GuardarLote">
+                        <DataAnnotationsValidator />
+
+                        <div class="mb-3">
+                            <label>Número de Lote *</label>
+                            <InputText class="form-control" @bind-Value="loteEnEdicion.Numero"
+                                       disabled="@(loteEnEdicion.Id != 0)" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label>Parte Asignada *</label>
+                            <InputSelect class="form-select" @bind-Value="loteEnEdicion.IdParte">
+                                <option value="0">Seleccione una parte...</option>
+                                @if (listaPartesDisponibles != null)
+                                {
+                                    @foreach (var p in listaPartesDisponibles)
+                                    {
+                                        <option value="@p.Id">@p.Numero - @p.Descripcion</option>
+                                    }
+                                }
+                            </InputSelect>
+                        </div>
+
+                        <div class="mb-3">
+                            <label>Cantidad *</label>
+                            <InputNumber class="form-control" @bind-Value="loteEnEdicion.Cantidad" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label>Fecha Registro *</label>
+                            <InputDate class="form-control" @bind-Value="loteEnEdicion.FechaRegistro" />
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" @onclick="() => mostrarModalCrear = false">Cancelar</button>
+                            <button type="submit" class="btn btn-primary">Guardar</button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<ModeloLote>? listaLotes;
+    private List<ModeloParte>? listaPartesDisponibles; // Lista para el dropdown
+    private ModeloLote loteEnEdicion = new ModeloLote();
+
+    // Variables UI
+    private bool mostrarModalMovimiento = false;
+    private bool mostrarModalCrear = false;
+    private string mensajeError = "";
+
+    // Variables Movimientos
+    private ModeloLote? loteSeleccionado;
+    private string tipoMovimientoActual = "";
+    private string notasMovimiento = "";
+
+    // Constantes Tipos Movimientos
+    const string typeIngreso = "Ingreso a almacén";
+    const string typeEmbarque = "Embarque";
+    const string typeReingreso = "Reingreso a almacén";
+    const string typeCancelar = "Cancelación";
+    const string typeRevalidar = "Revalidación de calidad";
+
+    private int usuarioIdActual = 1;
+
+    // Filtros
+    private string textoBusqueda = "";
+    private string filtroSituacion = "Todos";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDatos();
+        await CargarPartes(); // Cargamos las partes al iniciar
+    }
+
+    private async Task CargarDatos()
+    {
+        listaLotes = await LotesService.ObtenerTodosAsync();
+    }
+
+    private async Task CargarPartes()
+    {
+        // Traemos todas las partes para llenar el dropdown
+        // Filtramos solo las activas para que no seleccionen partes dadas de baja
+        var todas = await PartesService.ObtenerTodosAsync();
+        listaPartesDisponibles = todas.Where(p => !p.EstatusBorrado && p.Vigente).ToList();
+    }
+
+    // --- LOGICA DE MOVIMIENTOS ---
+    private void PrepararMovimiento(ModeloLote lote, string tipo)
+    {
+        loteSeleccionado = lote;
+        tipoMovimientoActual = tipo;
+        notasMovimiento = "";
+        mostrarModalMovimiento = true;
+    }
+
+    private async Task EjecutarMovimiento()
+    {
+        if (loteSeleccionado == null) return;
+        try
+        {
+            switch (tipoMovimientoActual)
+            {
+                case typeIngreso: await MovimientosService.RegistrarIngresoAlmacenAsync(loteSeleccionado.Id, usuarioIdActual, notasMovimiento); break;
+                case typeEmbarque: await MovimientosService.RegistrarEmbarqueAsync(loteSeleccionado.Id, usuarioIdActual, notasMovimiento); break;
+                case typeReingreso: await MovimientosService.RegistrarReingresoAsync(loteSeleccionado.Id, usuarioIdActual, notasMovimiento); break;
+                case typeCancelar: await MovimientosService.RegistrarCancelacionAsync(loteSeleccionado.Id, usuarioIdActual, notasMovimiento); break;
+                case typeRevalidar: await MovimientosService.RegistrarRevalidacionAsync(loteSeleccionado.Id, usuarioIdActual, notasMovimiento); break;
+            }
+            await JS.InvokeVoidAsync("alert", "Movimiento registrado.");
+            mostrarModalMovimiento = false;
+            await CargarDatos();
+        }
+        catch (Exception ex) { await JS.InvokeVoidAsync("alert", "Error: " + ex.Message); }
+    }
+
+    // --- LOGICA CRUD LOTE ---
+    private void AbrirModalCrear()
+    {
+        loteEnEdicion = new ModeloLote { FechaRegistro = DateTime.Now, Cantidad = 0 };
+        mensajeError = "";
+        mostrarModalCrear = true;
+    }
+
+    private void AbrirModalEditar(ModeloLote item)
+    {
+        if (item.Situacion != "Registrado") { JS.InvokeVoidAsync("alert", "Solo se editan lotes 'Registrados'."); return; }
+        loteEnEdicion = new ModeloLote
+        {
+            Id = item.Id,
+            Numero = item.Numero,
+            IdParte = item.IdParte,
+            Cantidad = item.Cantidad,
+            FechaRegistro = item.FechaRegistro,
+            Situacion = item.Situacion,
+            Calidad = item.Calidad,
+            UltimaAprobacion = item.UltimaAprobacion
+        };
+        mensajeError = "";
+        mostrarModalCrear = true;
+    }
+
+    private async Task GuardarLote()
+    {
+        if (loteEnEdicion.IdParte == 0) { mensajeError = "Seleccione una parte."; return; }
+
+        // Validación de duplicados (solo si es nuevo o cambió el numero)
+        bool existe = await LotesService.ExisteNumeroLoteAsync(loteEnEdicion.Numero, loteEnEdicion.Id);
+        if (existe) { mensajeError = "El número de lote ya existe."; return; }
+
+        try
+        {
+            await LotesService.GuardarLoteAsync(loteEnEdicion);
+            mostrarModalCrear = false;
+            await CargarDatos();
+        }
+        catch (Exception ex) { mensajeError = ex.Message; }
+    }
+
+    private async Task Eliminar(ModeloLote item)
+    {
+        // Si no está borrado, validar estado
+        if (!item.EstatusBorrado && item.Situacion != "Registrado")
+        {
+            await JS.InvokeVoidAsync("alert", "No se puede dar de baja si no está en 'Registrado'."); return;
+        }
+
+        if (!item.EstatusBorrado)
+        {
+            if (!await JS.InvokeAsync<bool>("confirm", "¿Dar de baja este lote?")) return;
+        }
+
+        await LotesService.EliminarLoteAsync(item.Id);
+        await CargarDatos();
+    }
+
+    // --- FILTROS ---
+    private List<ModeloLote> LotesFiltrados
+    {
+        get
+        {
+            if (listaLotes == null) return new List<ModeloLote>();
+            var q = listaLotes.AsEnumerable();
+            if (!string.IsNullOrEmpty(textoBusqueda)) q = q.Where(x => x.Numero.Contains(textoBusqueda) || (x.Parte?.Numero.Contains(textoBusqueda) ?? false));
+            if (filtroSituacion != "Todos") q = q.Where(x => x.Situacion == filtroSituacion);
+            return q.OrderByDescending(x => x.FechaRegistro).ToList();
+        }
+    }
+
+    private string ObtenerColorSituacion(string s) => s == "Registrado" ? "bg-primary" : (s == "Almacén" ? "bg-info text-dark" : (s == "Embarque" ? "bg-success" : "bg-secondary"));
+}
